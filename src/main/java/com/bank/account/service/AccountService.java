@@ -39,6 +39,10 @@ public class AccountService {
         return repository.findAll().map(mapper::toResponse);
     }
 
+    public Flux<AccountResponse> findAccountsByCustomer(String customerId) {
+        return repository.findByCustomerId(customerId).map(mapper::toResponse);
+    }
+
     public Mono<AccountResponse> findAccountById(String id) {
         return find(id).map(mapper::toResponse);
     }
