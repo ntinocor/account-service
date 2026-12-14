@@ -26,8 +26,8 @@ public class AccountValidator {
                 reject("Fixed term requires a valid movement day");
         } else if (request.movementDay() != null) reject("Movement day only applies to fixed term accounts");
         BigDecimal amount = request.openingAmount();
-        if (amount != null && amount.signum() != 0)
-            reject("Opening amount must be zero until deposit processing is available");
+        if (amount != null && (amount.signum() < 0 || amount.stripTrailingZeros().scale() > 2))
+            reject("Opening amount must be nonnegative with at most two decimals");
         validateParties(personal, customer.id(), request.holderIds(), request.authorizedSignerIds());
     }
 
