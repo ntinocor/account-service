@@ -1,0 +1,154 @@
+openapi: 3.0.3
+info:
+  title: Account Service API
+  version: 1.0.0
+paths:
+  /api/v1/accounts:
+    get:
+      tags: [Accounts]
+      operationId: findAllAccounts
+      responses:
+        '200':
+          description: Accounts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AccountResponse'
+    post:
+      tags: [Accounts]
+      operationId: createAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountRequest'
+      responses:
+        '201':
+          description: Created account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+  /api/v1/accounts/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [Accounts]
+      operationId: findAccountById
+      responses:
+        '200':
+          description: Account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+        '404':
+          description: Account not found
+    put:
+      tags: [Accounts]
+      operationId: updateAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountUpdate'
+      responses:
+        '200':
+          description: Updated account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+    delete:
+      tags: [Accounts]
+      operationId: deleteAccount
+      responses:
+        '204':
+          description: Closed account
+components:
+  schemas:
+    AccountType:
+      type: string
+      enum: [SAVINGS, CURRENT, FIXED_TERM]
+    AccountProfile:
+      type: string
+      enum: [STANDARD, VIP, PYME]
+    AccountStatus:
+      type: string
+      enum: [ACTIVE, CLOSED]
+    AccountRequest:
+      type: object
+      required: [customerId, accountType, profile]
+      properties:
+        customerId:
+          type: string
+          minLength: 1
+        accountType:
+          $ref: '#/components/schemas/AccountType'
+        profile:
+          $ref: '#/components/schemas/AccountProfile'
+        holderIds:
+          type: array
+          items:
+            type: string
+        authorizedSignerIds:
+          type: array
+          items:
+            type: string
+        openingAmount:
+          type: number
+          minimum: 0
+        movementDay:
+          type: integer
+          minimum: 1
+          maximum: 31
+    AccountUpdate:
+      type: object
+      properties:
+        holderIds:
+          type: array
+          items:
+            type: string
+        authorizedSignerIds:
+          type: array
+          items:
+            type: string
+    AccountResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        customerId:
+          type: string
+        accountType:
+          $ref: '#/components/schemas/AccountType'
+        profile:
+          $ref: '#/components/schemas/AccountProfile'
+        balance:
+          type: number
+        holderIds:
+          type: array
+          items:
+            type: string
+        authorizedSignerIds:
+          type: array
+          items:
+            type: string
+        movementDay:
+          type: integer
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time

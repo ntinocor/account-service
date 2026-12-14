@@ -1,0 +1,10 @@
+spring:
+  application:
+    name: account-service
+  mongodb:
+    uri: ${MONGODB_URI:mongodb://127.0.0.1:27017/account_db}
+server:
+  port: ${SERVER_PORT:8082}
+bank:
+  customer-url: ${CUSTOMER_URL:http://localhost:8081}
+  credit-url: ${CREDIT_URL:http://localhost:8083}

@@ -1,2 +1,3 @@
 # account-service
-Reactive microservice for bank account management
+Reactive banking account management. Java 17, WebFlux, MongoDB and OpenAPI.
+Local port: 8082.
