@@ -5,6 +5,10 @@ import com.bank.account.client.CustomerClient;
 import com.bank.account.client.CreditClient;
 import com.bank.account.mapper.AccountMapper;
 import com.bank.account.model.Account;
+import com.bank.account.model.AccountTransaction;
+import com.bank.account.model.TransactionType;
+import com.bank.account.repository.AccountTransactionRepository;
+import org.springframework.transaction.reactive.TransactionalOperator;
 import com.bank.account.repository.AccountRepository;
 import com.bank.account.validation.AccountValidator;
 import org.springframework.stereotype.Service;
@@ -25,14 +29,21 @@ public class AccountService {
     private final CreditClient credits;
     private final AccountValidator validator;
     private final AccountMapper mapper;
+    private final AccountProductService products;
+    private final AccountTransactionRepository ledger;
+    private final TransactionalOperator transactions;
 
     public AccountService(AccountRepository repository, CustomerClient customers,
-            CreditClient credits, AccountValidator validator, AccountMapper mapper) {
+            CreditClient credits, AccountValidator validator, AccountMapper mapper,
+            AccountProductService products, AccountTransactionRepository ledger, TransactionalOperator transactions) {
         this.repository = repository;
         this.customers = customers;
         this.credits = credits;
         this.validator = validator;
         this.mapper = mapper;
+        this.products = products;
+        this.ledger = ledger;
+        this.transactions = transactions;
     }
 
     public Flux<AccountResponse> findAllAccounts() {
@@ -64,19 +75,28 @@ public class AccountService {
                     ? repository.existsByCustomerIdAndAccountTypeAndStatus(request.customerId(),
                         request.accountType(), AccountStatus.ACTIVE)
                     : Mono.just(false);
-                return exists.flatMap(duplicate -> {
-                    if (duplicate) return Mono.error(conflict("An active account of this type already exists"));
-                    return request.profile() == AccountProfile.STANDARD ? Mono.just(true)
-                        : credits.hasCreditCard(request.customerId());
+                BigDecimal amount = request.openingAmount() == null ? BigDecimal.ZERO : request.openingAmount();
+                return products.find(request.accountType(), request.profile()).flatMap(product -> {
+                    if (amount.compareTo(product.minimumOpeningAmount()) < 0)
+                        return Mono.error(new ResponseStatusException(HttpStatus.BAD_REQUEST, "Minimum opening amount not met"));
+                    return product.requiresCreditCard() ? credits.hasCreditCard(request.customerId()) : Mono.just(true);
                 }).flatMap(eligible -> {
                     if (!eligible) return Mono.error(new ResponseStatusException(
                         HttpStatus.BAD_REQUEST, "An active credit card is required"));
+                    return Flux.fromIterable(java.util.stream.Stream.concat(holders.stream(), signers.stream())
+                        .distinct().filter(id -> !id.equals(customer.id())).toList())
+                        .concatMap(customers::findActive).then();
+                }).then(Mono.defer(() -> exists.flatMap(duplicate -> {
+                    if (duplicate) return Mono.error(conflict("An active account of this type already exists"));
                     Instant now = Instant.now();
                     return repository.save(new Account(UUID.randomUUID().toString(), request.customerId(),
-                        request.accountType(), request.profile(), BigDecimal.ZERO,
+                        request.accountType(), request.profile(), amount,
                         List.copyOf(holders), List.copyOf(signers), request.movementDay(),
-                        AccountStatus.ACTIVE, now, now, null));
-                }).map(mapper::toResponse);
+                        AccountStatus.ACTIVE, now, now, null)).flatMap(saved ->
+                            ledger.insert(new AccountTransaction(UUID.randomUUID().toString(),
+                                saved.id(), TransactionType.OPENING, amount, BigDecimal.ZERO,
+                                amount, null, null, now)).thenReturn(saved));
+                })).as(transactions::transactional)).map(mapper::toResponse);
             });
         });
     }
