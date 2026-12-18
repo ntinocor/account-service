@@ -191,6 +191,36 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TransferResponse'
+  /api/v1/accounts/reports/products:
+    get:
+      tags: [Reports]
+      operationId: reportAccountProducts
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Account product activity
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    product: {type: string}
+                    accounts: {type: integer, format: int64}
+                    movements: {type: integer, format: int64}
+                    movementAmount: {type: number}
+                    totalFees: {type: number}
+        '400':
+          description: Invalid interval
 components:
   schemas:
     AccountType:
