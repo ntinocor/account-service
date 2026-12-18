@@ -26,7 +26,13 @@
 		<openapi-generator.version>7.28.0</openapi-generator.version>
 	</properties>
 
+	
+    <dependencyManagement><dependencies><dependency><groupId>org.springframework.cloud</groupId><artifactId>spring-cloud-dependencies</artifactId><version>2026.0.0</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement>
+
 	<dependencies>
+        <dependency><groupId>org.springframework.cloud</groupId><artifactId>spring-cloud-starter-config</artifactId></dependency>
+        <dependency><groupId>org.springframework.cloud</groupId><artifactId>spring-cloud-starter-netflix-eureka-client</artifactId></dependency>
+        <dependency><groupId>org.springframework.cloud</groupId><artifactId>spring-cloud-starter-circuitbreaker-reactor-resilience4j</artifactId></dependency>
 
 		<!-- Reactive REST API -->
 		<dependency>
@@ -151,6 +157,8 @@
 				</executions>
 			</plugin>
 
+		<plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-checkstyle-plugin</artifactId><version>3.6.0</version><configuration><configLocation>checkstyle.xml</configLocation><sourceDirectories><sourceDirectory>${project.basedir}/src/main/java</sourceDirectory></sourceDirectories><includeTestSourceDirectory>false</includeTestSourceDirectory></configuration><executions><execution><id>checkstyle</id><phase>validate</phase><goals><goal>check</goal></goals></execution></executions></plugin>
+  <plugin><groupId>org.jacoco</groupId><artifactId>jacoco-maven-plugin</artifactId><version>0.8.14</version><executions><execution><goals><goal>prepare-agent</goal></goals></execution><execution><id>report</id><phase>verify</phase><goals><goal>report</goal></goals></execution></executions></plugin>
 		</plugins>
 	</build>
 
