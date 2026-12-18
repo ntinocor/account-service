@@ -58,46 +58,62 @@ public class AccountService {
         return find(id).map(mapper::toResponse);
     }
 
+    /** Validates eligibility, participants and duplicate limits before opening. */
     public Mono<AccountResponse> createAccount(AccountRequest request) {
-        return Mono.defer(() -> {
-            List<String> holders = request.holderIds() == null || request.holderIds().isEmpty()
-                ? List.of(request.customerId()) : request.holderIds();
-            List<String> signers = request.authorizedSignerIds() == null
-                ? List.of() : request.authorizedSignerIds();
-            return customers.findActive(request.customerId()).flatMap(customer -> {
-                AccountRequest normalized = new AccountRequest(request.customerId(),
-                    request.accountType(), request.profile(), holders, signers,
-                    request.openingAmount(), request.movementDay());
-                validator.validate(normalized, customer);
-                boolean limited = "PERSONAL".equals(customer.customerType())
-                    && request.accountType() != AccountType.FIXED_TERM;
-                Mono<Boolean> exists = limited
-                    ? repository.existsByCustomerIdAndAccountTypeAndStatus(request.customerId(),
-                        request.accountType(), AccountStatus.ACTIVE)
-                    : Mono.just(false);
-                BigDecimal amount = request.openingAmount() == null ? BigDecimal.ZERO : request.openingAmount();
-                return products.find(request.accountType(), request.profile()).flatMap(product -> {
-                    if (amount.compareTo(product.minimumOpeningAmount()) < 0)
-                        return Mono.error(new ResponseStatusException(HttpStatus.BAD_REQUEST, "Minimum opening amount not met"));
-                    return product.requiresCreditCard() ? credits.hasCreditCard(request.customerId()) : Mono.just(true);
-                }).flatMap(eligible -> {
-                    if (!eligible) return Mono.error(new ResponseStatusException(
-                        HttpStatus.BAD_REQUEST, "An active credit card is required"));
-                    return Flux.fromIterable(java.util.stream.Stream.concat(holders.stream(), signers.stream())
-                        .distinct().filter(id -> !id.equals(customer.id())).toList())
-                        .concatMap(customers::findActive).then();
-                }).then(Mono.defer(() -> exists.flatMap(duplicate -> {
-                    if (duplicate) return Mono.error(conflict("An active account of this type already exists"));
-                    Instant now = Instant.now();
-                    return repository.save(new Account(UUID.randomUUID().toString(), request.customerId(),
-                        request.accountType(), request.profile(), amount,
-                        List.copyOf(holders), List.copyOf(signers), request.movementDay(),
-                        AccountStatus.ACTIVE, now, now, null)).flatMap(saved ->
-                            ledger.insert(new AccountTransaction(UUID.randomUUID().toString(),
-                                saved.id(), TransactionType.OPENING, amount, BigDecimal.ZERO,
-                                amount, null, null, now)).thenReturn(saved));
-                })).as(transactions::transactional)).map(mapper::toResponse);
-            });
+        return Mono.defer(() -> customers.findActive(request.customerId())
+            .flatMap(customer -> prepareOpening(request, customer))
+            .map(mapper::toResponse));
+    }
+
+    private Mono<Account> prepareOpening(AccountRequest request, CustomerClient.CustomerInfo customer) {
+        List<String> holders = request.holderIds() == null || request.holderIds().isEmpty()
+            ? List.of(request.customerId()) : request.holderIds();
+        List<String> signers = request.authorizedSignerIds() == null
+            ? List.of() : request.authorizedSignerIds();
+        AccountRequest normalized = new AccountRequest(request.customerId(), request.accountType(),
+            request.profile(), holders, signers, request.openingAmount(), request.movementDay());
+        validator.validate(normalized, customer);
+        BigDecimal amount = request.openingAmount() == null ? BigDecimal.ZERO : request.openingAmount();
+        return validateProduct(normalized, amount)
+            .then(validateParticipants(holders, signers, customer.id()))
+            .then(Mono.defer(() -> persistOpening(normalized, customer, amount))
+                .as(transactions::transactional));
+    }
+
+    private Mono<Void> validateProduct(AccountRequest request, BigDecimal amount) {
+        return products.find(request.accountType(), request.profile()).flatMap(product -> {
+            if (amount.compareTo(product.minimumOpeningAmount()) < 0) {
+                return Mono.error(new ResponseStatusException(HttpStatus.BAD_REQUEST, "Minimum opening amount not met"));
+            }
+            return product.requiresCreditCard() ? credits.hasCreditCard(request.customerId()) : Mono.just(true);
+        }).flatMap(eligible -> eligible ? Mono.empty() : Mono.error(new ResponseStatusException(
+            HttpStatus.BAD_REQUEST, "An active credit card is required")));
+    }
+
+    private Mono<Void> validateParticipants(List<String> holders, List<String> signers, String owner) {
+        return Flux.fromIterable(java.util.stream.Stream.concat(holders.stream(), signers.stream())
+            .distinct().filter(id -> !id.equals(owner)).toList())
+            .concatMap(customers::findActive).then();
+    }
+
+    private Mono<Account> persistOpening(AccountRequest request, CustomerClient.CustomerInfo customer, BigDecimal amount) {
+        boolean limited = "PERSONAL".equals(customer.customerType())
+            && request.accountType() != AccountType.FIXED_TERM;
+        Mono<Boolean> exists = limited
+            ? repository.existsByCustomerIdAndAccountTypeAndStatus(request.customerId(),
+                request.accountType(), AccountStatus.ACTIVE)
+            : Mono.just(false);
+        return exists.flatMap(duplicate -> {
+            if (duplicate) {
+                return Mono.error(conflict("An active account of this type already exists"));
+            }
+            Instant now = Instant.now();
+            return repository.save(new Account(UUID.randomUUID().toString(), request.customerId(),
+                request.accountType(), request.profile(), amount, List.copyOf(request.holderIds()),
+                List.copyOf(request.authorizedSignerIds()), request.movementDay(), AccountStatus.ACTIVE,
+                now, now, null)).flatMap(saved -> ledger.insert(new AccountTransaction(
+                    UUID.randomUUID().toString(), saved.id(), TransactionType.OPENING, amount,
+                    BigDecimal.ZERO, amount, null, null, now)).thenReturn(saved));
         });
     }
 
